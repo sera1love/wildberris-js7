@@ -3,8 +3,7 @@ import { isName, parseId } from "./validators.js";
 import * as store from "./store.js";
 
 export function findProduct(id) {
-  const products = store.getProducts();
-  for (const p of products) {
+  for (const p of store.getProducts()) {
     if (p.id === id) return p;
   }
   return null;
@@ -29,8 +28,8 @@ export function sortProducts(list) {
   const copy = [];
   for (const p of list) copy.push(p);
   const dir = store.getSession().sortDirection;
-  if (dir === "asc") copy.sort((a, b) => a.price - b.price);
-  if (dir === "desc") copy.sort((a, b) => b.price - a.price);
+  if (dir === "asc") copy.sort(function (a, b) { return a.price - b.price; });
+  if (dir === "desc") copy.sort(function (a, b) { return b.price - a.price; });
   return copy;
 }
 
@@ -61,10 +60,10 @@ export function adminProducts() {
   if (s.pQuery !== "") {
     list = list.filter(p => p.name.toLowerCase().includes(s.pQuery) || String(p.id) === s.pQuery);
   }
-  if (s.pSort === "priceAsc") list.sort((a, b) => a.price - b.price || a.id - b.id);
-  else if (s.pSort === "priceDesc") list.sort((a, b) => b.price - a.price || a.id - b.id);
-  else if (s.pSort === "name") list.sort((a, b) => a.name.localeCompare(b.name, "ru") || a.id - b.id);
-  else list.sort((a, b) => a.id - b.id);
+  if (s.pSort === "priceAsc") list.sort(function (a, b) { return a.price - b.price || a.id - b.id; });
+  else if (s.pSort === "priceDesc") list.sort(function (a, b) { return b.price - a.price || a.id - b.id; });
+  else if (s.pSort === "name") list.sort(function (a, b) { return a.name.localeCompare(b.name, "ru") || a.id - b.id; });
+  else list.sort(function (a, b) { return a.id - b.id; });
   return list;
 }
 
@@ -133,24 +132,25 @@ export function setArchived(id, flag) {
   };
 }
 
-export function checkDeletable(id) {
+export function checkProductDeletable(id) {
+  if (!store.catalogReady()) return { ok: false, error: "Каталог недоступен." };
   const broken = store.getBroken();
-  if (broken.orders) return { ok: false, error: "Заказы (os_orders) не читаются. Удаление заблокировано: ссылки могут существовать." };
-  if (broken.cart) return { ok: false, error: "Корзина (os_cart) не читается. Удаление заблокировано: ссылки могут существовать." };
+  if (broken.orders) return { ok: false, error: "Заказы (os_orders) не читаются. Удаление товаров заблокировано: ссылки в хранилище могут существовать." };
+  if (broken.cart) return { ok: false, error: "Корзина (os_cart) не читается. Удаление товаров заблокировано: ссылки в хранилище могут существовать." };
   const usage = productUsage(id);
   if (usage.inCart > 0 || usage.inOrders > 0) {
-    return { ok: false, error: "Товар ID " + id + " встречается в корзине или заказах. Удаление запрещено — используйте архив." };
+    return { ok: false, error: "Товар ID " + id + " встречается в корзине или заказах (включая неоплаченные). Удаление запрещено — используйте архив." };
   }
   return { ok: true };
 }
 
 export function deleteProduct(id) {
-  const check = checkDeletable(id);
+  const check = checkProductDeletable(id);
   if (!check.ok) return check;
   const next = store.cloneCatalog();
   next.products = next.products.filter(p => p.id !== id);
   const committed = store.commitCatalog(next);
-  if (!committed.ok) return { ok: false, error: committed.error };
+  if (!committed.ok) return { ok: false, error: "Не удалось сохранить каталог. Товар не удалён." };
   return { ok: true, message: "Товар ID " + id + " удалён окончательно." };
 }
 
@@ -159,11 +159,11 @@ export function addCategory(rawName) {
   const name = String(rawName).trim();
   if (!isName(name)) return { ok: false, error: "Название категории: минимум 2 символа после trim()." };
   const duplicate = store.getCategories().some(c => c.toLowerCase() === name.toLowerCase());
-  if (duplicate) return { ok: false, error: "Такая категория уже есть (дубли без учёта регистра запрещены)." };
+  if (duplicate) return { ok: false, error: "Такая категория уже есть (дубли без учёта регистра и пробелов запрещены)." };
   const next = store.cloneCatalog();
   next.categories.push(name);
   const committed = store.commitCatalog(next);
-  if (!committed.ok) return { ok: false, error: committed.error };
+  if (!committed.ok) return { ok: false, error: "Не удалось сохранить каталог. Категория не добавлена." };
   return { ok: true, message: "Категория «" + name + "» добавлена." };
 }
 
@@ -179,14 +179,14 @@ export function renameCategory(oldName, rawNew) {
     if (p.category === oldName) p.category = newName;
   }
   const committed = store.commitCatalog(next);
-  if (!committed.ok) return { ok: false, error: committed.error };
+  if (!committed.ok) return { ok: false, error: "Не удалось сохранить каталог. Переименование отменено." };
   const s = store.getSession();
   if (s.selectedCategory === oldName) store.setSession({ selectedCategory: newName });
   if (s.pCategoryFilter === oldName) store.setSession({ pCategoryFilter: newName });
-  return { ok: true, message: "Категория переименована: «" + oldName + "» → «" + newName + "»." };
+  return { ok: true, message: "Категория переименована: «" + oldName + "» → «" + newName + "». Товары обновлены, старые заказы не изменены." };
 }
 
-export function deleteCategory(name) {
+export function checkCategoryDeletable(name) {
   if (!store.catalogReady()) return { ok: false, error: "Каталог недоступен." };
   const broken = store.getBroken();
   if (broken.orders || broken.cart) {
@@ -195,10 +195,16 @@ export function deleteCategory(name) {
   if (store.getProducts().some(p => p.category === name)) {
     return { ok: false, error: "Категория «" + name + "» содержит товары (включая архивные). Удаление запрещено." };
   }
+  return { ok: true };
+}
+
+export function deleteCategory(name) {
+  const check = checkCategoryDeletable(name);
+  if (!check.ok) return check;
   const next = store.cloneCatalog();
   next.categories = next.categories.filter(c => c !== name);
   const committed = store.commitCatalog(next);
-  if (!committed.ok) return { ok: false, error: committed.error };
+  if (!committed.ok) return { ok: false, error: "Не удалось сохранить каталог. Категория не удалена." };
   if (store.getSession().pCategoryFilter === name) store.setSession({ pCategoryFilter: "all" });
   return { ok: true, message: "Категория «" + name + "» удалена." };
 }
