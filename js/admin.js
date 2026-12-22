@@ -1,4 +1,4 @@
-import { STAGES } from "./constants.js";
+import { STAGES, STAGE_LABELS } from "./constants.js";
 import * as store from "./store.js";
 
 export function isAdminActive() {
@@ -20,7 +20,13 @@ export function toggleAdmin() {
   }
   const next = !s.isAdmin;
   store.setSession({ isAdmin: next, editingId: 0 });
-  return { ok: true, isAdmin: next, message: next ? "Админ-режим включён. Это учебная имитация доступа, не настоящая защита." : "Админ-режим выключен." };
+  return {
+    ok: true,
+    isAdmin: next,
+    message: next
+      ? "Админ-режим включён. Это учебная имитация доступа, не настоящая защита."
+      : "Админ-режим выключен."
+  };
 }
 
 export function getStage(orderId) {
@@ -44,8 +50,9 @@ export function advanceStage(orderId, paid) {
   const nextStage = STAGES[STAGES.indexOf(current) + 1];
   const next = store.getOrderAdmin().map(r => ({ orderId: r.orderId, fulfillmentStatus: r.fulfillmentStatus }));
   const rec = next.find(r => r.orderId === orderId);
-  if (rec) rec.fulfillmentStatus = nextStage; else next.push({ orderId: orderId, fulfillmentStatus: nextStage });
+  if (rec) rec.fulfillmentStatus = nextStage;
+  else next.push({ orderId: orderId, fulfillmentStatus: nextStage });
   const committed = store.commitOrderAdmin(next);
   if (!committed.ok) return committed;
-  return { ok: true, message: "Заказ №" + orderId + ": стадия " + nextStage + "." };
+  return { ok: true, message: "Заказ №" + orderId + ": стадия " + nextStage + " (" + STAGE_LABELS[nextStage] + ")." };
 }
