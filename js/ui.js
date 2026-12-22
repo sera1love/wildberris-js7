@@ -141,8 +141,7 @@ export function showSection(name) {
   for (const key in el.sections) {
     el.sections[key].className = key === name ? "section" : "section hidden";
   }
-  const navButtons = document.querySelectorAll(".nav-btn");
-  navButtons.forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
   if (el.nav[name]) el.nav[name].classList.add("active");
 }
 
@@ -158,7 +157,7 @@ export function renderHeader(view) {
 
 export function renderCategoryButtons(onPick) {
   const s = store.getSession();
-  el.categoryButtons.querySelectorAll(".category").forEach(btn => {
+  el.categoryButtons.querySelectorAll(".category").forEach(function (btn) {
     if (btn.id !== "all") btn.remove();
   });
   el.allBtn.className = s.selectedCategory === ALL_CATEGORY ? "category active" : "category";
@@ -183,7 +182,7 @@ export function renderCatalog(list, onDetails) {
     return;
   }
   const selectedId = store.getSession().selectedId;
-  list.forEach(product => {
+  list.forEach(function (product) {
     const card = document.createElement("div");
     card.className = product.id === selectedId ? "product selected" : "product";
     card.innerHTML =
@@ -245,15 +244,16 @@ export function renderAccount(ordersCount) {
   el.guestBox.className = "guest";
 }
 
-function orderCard(order, paid, stage) {
+function orderCard(order, paid, stage, dateText) {
   const card = document.createElement("div");
   card.className = "order";
-  const lines = order.items.map(i => esc(i.name) + " × " + i.quantity + " = " + fmt(i.price * i.quantity) + " ₽").join("\n");
-  const date = new Date(order.createdAt).toLocaleString("ru-RU");
+  const lines = order.items.map(function (i) {
+    return esc(i.name) + " × " + i.quantity + " = " + fmt(i.price * i.quantity) + " ₽";
+  }).join("\n");
   const stageBadge = stage ? '<span class="badge stage">' + stage + "</span>" : "";
   const buyer = stage ? "\nПокупатель: " + esc(order.userEmail) : "";
   card.innerHTML =
-    '<div class="order-head"><span class="order-number">Заказ №' + order.id + '</span><span class="order-date">' + date + "</span></div>" +
+    '<div class="order-head"><span class="order-number">Заказ №' + order.id + '</span><span class="order-date">' + dateText + "</span></div>" +
     '<div class="order-items">' + lines + buyer + "</div>" +
     '<div class="order-foot"><span class="order-total">' + fmt(order.total) + " ₽</span>" +
     '<span class="order-tags"><span class="badge pay">' + esc(order.paymentMethod) + "</span>" +
@@ -272,9 +272,9 @@ export function renderHistory(orders, paidIds, onPay) {
     el.historyList.textContent = "У вас пока нет заказов.";
     return;
   }
-  orders.forEach(order => {
+  orders.forEach(function (order) {
     const paid = paidIds.includes(order.id);
-    const card = orderCard(order, paid, null);
+    const card = orderCard(order, paid, null, order.createdAt);
     if (!paid) {
       const btn = document.createElement("button");
       btn.className = "primary small pay-btn";
@@ -301,7 +301,7 @@ export function renderBank(available, transactions) {
     el.bankBox.className = "hidden";
     el.bankGuest.className = "panel";
     el.bankGuestMsg.textContent = broken.bank
-      ? "Сохранённые банковские данные повреждены. Счета не сброшены. Удалите ключ os_bank в DevTools."
+      ? "Сохранённые банковские данные повреждены. Счета не сброшены. Удалите ключ os_bank в DevTools, чтобы начать заново."
       : bank === null
         ? "Счета ещё не созданы. Выйдите и войдите снова, чтобы создать стартовые счета."
         : "Счета принадлежат другому профилю (" + bank.userEmail + "). Операции недоступны.";
@@ -319,7 +319,7 @@ export function renderBank(available, transactions) {
     el.bankHistory.textContent = "Операций пока нет";
     return;
   }
-  transactions.forEach(t => {
+  transactions.forEach(function (t) {
     const card = document.createElement("div");
     card.className = "order";
     let info = "Сумма: " + fmt(t.amount) + " ₽ • Проценты: " + fmt(t.interest) + " ₽";
@@ -336,7 +336,7 @@ export function renderBank(available, transactions) {
 
 export function renderAdminTabs() {
   const tab = store.getSession().adminTab;
-  el.adminTabs.forEach(btn => {
+  el.adminTabs.forEach(function (btn) {
     btn.className = btn.dataset.tab === tab ? "admin-tab active" : "admin-tab";
   });
   for (const key in el.adminBlocks) {
@@ -532,7 +532,7 @@ function stageTrack(stage) {
   const track = document.createElement("div");
   track.className = "stage-track";
   const index = STAGES.indexOf(stage);
-  STAGES.forEach((name, i) => {
+  STAGES.forEach(function (name, i) {
     const step = document.createElement("span");
     let cls = "stage-step";
     if (i < index) cls += " done";
@@ -549,7 +549,7 @@ export function renderAdminOrders(orders, paidIds, stageOf, onAdvance) {
   const broken = store.getBroken();
   if (broken.orderAdmin) {
     el.ordersCount.textContent = "";
-    el.adminOrdersList.textContent = "Данные стадий (os_order_admin) повреждены. Список заблокирован.";
+    el.adminOrdersList.textContent = "Данные стадий (os_order_admin) повреждены. Список заблокирован, чтобы не показывать вымышленные стадии.";
     return;
   }
   if (broken.orders) {
@@ -566,7 +566,7 @@ export function renderAdminOrders(orders, paidIds, stageOf, onAdvance) {
     if (s.ofPay === "unpaid" && paid) continue;
     if (s.ofStage !== "all" && stage !== s.ofStage) continue;
     shown += 1;
-    const card = orderCard(order, paid, stage);
+    const card = orderCard(order, paid, stage, new Date(order.createdAt).toLocaleString("ru-RU"));
     card.appendChild(stageTrack(stage));
     if (stage !== "COMPLETED") {
       const nextStage = STAGES[STAGES.indexOf(stage) + 1];
@@ -643,7 +643,7 @@ export function renderAnalytics(data) {
     el.analyticsRating.textContent = "Продаж пока нет";
     return;
   }
-  data.rating.forEach((r, i) => {
+  data.rating.forEach(function (r, i) {
     const share = data.units === 0 ? 0 : Math.round(r.qty / data.units * 100);
     const row = document.createElement("div");
     row.className = "rating-row";
