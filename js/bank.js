@@ -11,10 +11,10 @@ export function ensureBank() {
   const s = store.getSession();
   const profile = store.getProfile();
   if (!s.isLoggedIn || profile === null) return { ok: false, error: "Сначала выполните учебный вход в личном кабинете." };
-  if (store.getBroken().bank) return { ok: false, error: "Банковские данные повреждены. Удалите ключ os_bank в DevTools, чтобы создать счета заново." };
+  if (store.getBroken().bank) return { ok: false, error: "Сохранённые банковские данные повреждены. Удалите ключ os_bank в DevTools, чтобы создать счета заново." };
   if (store.getBank() === null) {
     const created = store.initBank(profile.email);
-    if (!created.ok) return { ok: false, error: "Не удалось создать счета: хранилище браузера недоступно." };
+    if (!created.ok) return { ok: false, error: created.error };
   }
   if (store.getBank().userEmail !== profile.email) {
     return { ok: false, error: "Счета принадлежат другому профилю (" + store.getBank().userEmail + "). Операции недоступны." };
@@ -25,7 +25,9 @@ export function ensureBank() {
 export function isOrderPaid(orderId) {
   const bank = store.getBank();
   if (bank === null) return false;
-  return bank.transactions.some(t => t.orderId === orderId && (t.type === TX.paymentDebit || t.type === TX.paymentCredit));
+  return bank.transactions.some(function (t) {
+    return t.orderId === orderId && (t.type === TX.paymentDebit || t.type === TX.paymentCredit);
+  });
 }
 
 export function paidOrderIds() {
@@ -43,7 +45,11 @@ export function orderStatus(orderId) {
 export function transactionsSorted() {
   const bank = store.getBank();
   if (bank === null) return [];
-  return bank.transactions.slice().sort((a, b) => b.id - a.id);
+  return bank.transactions.slice().sort(function (a, b) { return b.id - a.id; });
+}
+
+function money(n) {
+  return n.toLocaleString("ru-RU");
 }
 
 function makeTx(type, amount, interest, orderId, next) {
@@ -67,7 +73,7 @@ function commit(next, tx) {
   if (!Number.isSafeInteger(next.debitBalance) || next.debitBalance < 0 ||
       !Number.isSafeInteger(next.creditDebt) || next.creditDebt < 0 ||
       next.creditDebt > next.creditLimit) {
-    return { ok: false, error: "Операция отклонена: нарушены ограничения счетов (Debit ≥ 0, долг в пределах лимита)." };
+    return { ok: false, error: "Операция отклонена: нарушены ограничения счетов (Debit ≥ 0, долг в пределах лимита, безопасные целые числа)." };
   }
   next.transactions.push(tx);
   return store.commitBank(next);
@@ -82,7 +88,7 @@ export function topUp(raw) {
   next.debitBalance += check.value;
   const result = commit(next, makeTx(TX.topUp, check.value, 0, null, next));
   if (!result.ok) return result;
-  return { ok: true, message: "Пополнение выполнено: +" + check.value.toLocaleString("ru-RU") + " ₽ на Debit." };
+  return { ok: true, message: "Пополнение выполнено: +" + money(check.value) + " ₽ на Debit." };
 }
 
 export function creditToDebit(raw) {
@@ -93,14 +99,14 @@ export function creditToDebit(raw) {
   const interest = Math.round(check.value * INTEREST_RATE);
   const need = check.value + interest;
   if (need > availableCredit()) {
-    return { ok: false, error: "Недостаточно доступного кредита: с процентами нужно " + need.toLocaleString("ru-RU") + " ₽ (проценты " + interest.toLocaleString("ru-RU") + " ₽), доступно " + availableCredit().toLocaleString("ru-RU") + " ₽." };
+    return { ok: false, error: "Недостаточно доступного кредита: с процентами нужно " + money(need) + " ₽ (проценты " + money(interest) + " ₽), доступно " + money(availableCredit()) + " ₽." };
   }
   const next = store.cloneBank();
   next.debitBalance += check.value;
   next.creditDebt += need;
   const result = commit(next, makeTx(TX.creditToDebit, check.value, interest, null, next));
   if (!result.ok) return result;
-  return { ok: true, message: "Перевод выполнен: +" + check.value.toLocaleString("ru-RU") + " ₽ на Debit, долг +" + need.toLocaleString("ru-RU") + " ₽." };
+  return { ok: true, message: "Перевод выполнен: +" + money(check.value) + " ₽ на Debit, долг +" + money(need) + " ₽ (проценты " + money(interest) + " ₽)." };
 }
 
 export function debitToCredit(raw) {
@@ -110,14 +116,14 @@ export function debitToCredit(raw) {
   if (!check.ok) return { ok: false, error: check.error };
   const bank = store.getBank();
   if (bank.creditDebt === 0) return { ok: false, error: "Долга нет — погашать нечего." };
-  if (check.value > bank.creditDebt) return { ok: false, error: "Сумма больше текущего долга (" + bank.creditDebt.toLocaleString("ru-RU") + " ₽)." };
-  if (check.value > bank.debitBalance) return { ok: false, error: "Недостаточно средств на Debit: доступно " + bank.debitBalance.toLocaleString("ru-RU") + " ₽." };
+  if (check.value > bank.creditDebt) return { ok: false, error: "Сумма больше текущего долга (" + money(bank.creditDebt) + " ₽). Погашение не может превышать задолженность." };
+  if (check.value > bank.debitBalance) return { ok: false, error: "Недостаточно средств на Debit: доступно " + money(bank.debitBalance) + " ₽." };
   const next = store.cloneBank();
   next.debitBalance -= check.value;
   next.creditDebt -= check.value;
   const result = commit(next, makeTx(TX.debitToCredit, check.value, 0, null, next));
   if (!result.ok) return result;
-  return { ok: true, message: "Погашение выполнено: −" + check.value.toLocaleString("ru-RU") + " ₽ с Debit, долг уменьшен." };
+  return { ok: true, message: "Погашение выполнено: −" + money(check.value) + " ₽ с Debit, долг уменьшен на " + money(check.value) + " ₽." };
 }
 
 export function payOrder(orderId) {
@@ -136,14 +142,14 @@ export function payOrder(orderId) {
   let interest = 0;
   if (order.paymentMethod === "Debit") {
     if (total > bank.debitBalance) {
-      return { ok: false, error: "Недостаточно средств на Debit: нужно " + total.toLocaleString("ru-RU") + " ₽, доступно " + bank.debitBalance.toLocaleString("ru-RU") + " ₽. Заказ остаётся DEMO_CREATED." };
+      return { ok: false, error: "Недостаточно средств на Debit: нужно " + money(total) + " ₽, доступно " + money(bank.debitBalance) + " ₽. Заказ остаётся DEMO_CREATED." };
     }
     next.debitBalance -= total;
     type = TX.paymentDebit;
   } else if (order.paymentMethod === "Credit") {
     interest = Math.round(total * INTEREST_RATE);
     if (total + interest > availableCredit()) {
-      return { ok: false, error: "Недостаточно доступного кредита: с процентами нужно " + (total + interest).toLocaleString("ru-RU") + " ₽, доступно " + availableCredit().toLocaleString("ru-RU") + " ₽." };
+      return { ok: false, error: "Недостаточно доступного кредита: с процентами нужно " + money(total + interest) + " ₽, доступно " + money(availableCredit()) + " ₽." };
     }
     next.creditDebt += total + interest;
     type = TX.paymentCredit;
@@ -152,5 +158,5 @@ export function payOrder(orderId) {
   }
   const result = commit(next, makeTx(type, total, interest, orderId, next));
   if (!result.ok) return result;
-  return { ok: true, message: "Учебная оплата выполнена: заказ №" + orderId + " на " + total.toLocaleString("ru-RU") + " ₽." };
+  return { ok: true, message: "Учебная оплата выполнена: заказ №" + orderId + " на " + money(total) + " ₽." };
 }
